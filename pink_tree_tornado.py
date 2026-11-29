@@ -61,23 +61,23 @@ T_FORM = T_BURST + 0.08       # 树开始自底向上凝聚成形
 T_HEART = T_BURST + 1.45      # 树顶爱心亮起
 
 WHITE = [
-    (255, 255, 255),
-    (235, 242, 255),
-    (212, 227, 255),
-    (190, 212, 250),
-    (172, 196, 240),
+    (222, 240, 255),
+    (195, 224, 255),
+    (168, 206, 255),
+    (142, 188, 250),
+    (122, 170, 242),
 ]
 PINK = [
-    (185, 225, 255),
-    (150, 205, 255),
-    (115, 180, 250),
-    (85, 150, 235),
-    (60, 115, 210),
+    (148, 206, 255),
+    (112, 183, 255),
+    (82, 156, 245),
+    (56, 128, 230),
+    (38, 98, 205),
 ]
 RED = [
-    (255, 235, 160),
-    (255, 218, 105),
-    (248, 198, 70),
+    (250, 232, 160),
+    (248, 214, 105),
+    (240, 194, 70),
 ]
 
 WIDTH, HEIGHT = BASE_W, BASE_H
@@ -122,7 +122,7 @@ def build_points():
             elif au < 0.70:                           # 带身：浅蓝过渡
                 c = random.choices(WHITE[2:3] + PINK[0:2], weights=(0.45, 0.35, 0.20))[0]
             else:                                     # 带缘：深蓝 + 少量金色星点
-                c = random.choices(PINK[2:4] + RED[1:2], weights=(0.60, 0.30, 0.10))[0]
+                c = random.choices(PINK[2:4] + RED[1:2], weights=(0.66, 0.28, 0.06))[0]
             spk = random.uniform(0, 6.28) if random.random() < SPARKLE_P else 0
             add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
                 T_FORM + (1.0 - f) * 0.55 + random.uniform(0.0, 0.12),
@@ -256,14 +256,14 @@ def make_burst(n=170):
     return ds
 
 
-def make_glow(size=220):
+def make_glow(size=220, tint=(120, 190, 255)):
     surf = pygame.Surface((size, size))
     surf.fill((0, 0, 0))
     c = size // 2
     for i in range(48, 0, -1):
         rad = int(c * i / 48.0)
         k = ((48 - i) / 48.0) ** 2.2
-        pygame.draw.circle(surf, (int(120 * k * 0.8), int(190 * k * 0.75), int(255 * k * 0.85)), (c, c), rad)
+        pygame.draw.circle(surf, (int(tint[0] * k * 0.8), int(tint[1] * k * 0.75), int(tint[2] * k * 0.85)), (c, c), rad)
     return surf
 
 
@@ -278,7 +278,7 @@ def make_sky(w, h):
             r, a = random.choice((2, 3)), random.randint(180, 255)
         else:
             r, a = random.choice((1, 1, 2)), random.randint(70, 200)
-        surf.fill((226, 238, 255, a), (int(x), int(y), r, r))
+        surf.fill((204, 226, 255, a), (int(x), int(y), r, r))
     return surf
 
 
@@ -298,29 +298,40 @@ def make_snow(w, h):
     return flakes
 
 
-def heart_outline_pts(n=64):
-    """心形参数方程轮廓点集"""
+def star_outline_pts(n=130, inner=0.42):
+    """五角星轮廓点集（顶点朝上）：[(x, y)]，单位坐标，y 向上"""
+    verts = []
+    for i in range(10):
+        ang = math.pi / 2 + i * math.pi / 5
+        r = 1.0 if i % 2 == 0 else inner
+        verts.append((math.cos(ang) * r, math.sin(ang) * r))
+    per = max(2, n // 10)
     pts = []
-    for i in range(n):
-        th = i / float(n) * 2 * math.pi
-        pts.append((16 * math.sin(th) ** 3,
-                    13 * math.cos(th) - 5 * math.cos(2 * th)
-                    - 2 * math.cos(3 * th) - math.cos(4 * th)))
+    for i in range(10):
+        ax, ay = verts[i]
+        bx, by = verts[(i + 1) % 10]
+        for k in range(per):
+            f = k / float(per)
+            pts.append((ax + (bx - ax) * f, ay + (by - ay) * f))
     return pts
 
 
-def fill_heart_points(n=190):
-    """在心形内部随机撒点（射线法判定内部）：[(x, y, 闪烁相位)]"""
-    outline = heart_outline_pts()
-    xs = [p[0] for p in outline]
-    ys = [p[1] for p in outline]
+def fill_star_points(n=150, inner=0.42):
+    """在五角星内部随机撒点（射线法判定内部）：[(x, y, 闪烁相位)]，单位坐标"""
+    verts = []
+    for i in range(10):
+        ang = math.pi / 2 + i * math.pi / 5
+        r = 1.0 if i % 2 == 0 else inner
+        verts.append((math.cos(ang) * r, math.sin(ang) * r))
+    xs = [p[0] for p in verts]
+    ys = [p[1] for p in verts]
     pts = []
     while len(pts) < n:
         rx = random.uniform(min(xs), max(xs))
         ry = random.uniform(min(ys), max(ys))
         hits = 0
-        for j in range(len(outline)):
-            a, b = outline[j], outline[(j + 1) % len(outline)]
+        for j in range(len(verts)):
+            a, b = verts[j], verts[(j + 1) % len(verts)]
             if (a[1] > ry) != (b[1] > ry):
                 if rx < a[0] + (ry - a[1]) / (b[1] - a[1] + 1e-9) * (b[0] - a[0]):
                     hits += 1
@@ -347,8 +358,10 @@ def main():
     font = pygame.font.Font(None, max(20, int(30 * max(S, 0.8))))
     sky = make_sky(WIDTH, HEIGHT)
     glow = make_glow()
+    glow_y = make_glow(tint=(255, 205, 60))          # 树顶星星用的黄色光晕
     snow = make_snow(WIDTH, HEIGHT)
-    heart_fill = fill_heart_points(190)
+    star_out = star_outline_pts(130)
+    star_fill = fill_star_points(150)
     pts = build_points()
     burst = make_burst()
     layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -572,35 +585,44 @@ def main():
         if t >= T_HEART:
             prog = min(1.0, (t - T_HEART) / 0.45)
             e = 1.0 - (1.0 - prog) ** 3
-            tw = 46.0 * (0.6 + 0.4 * e) * (1.0 + 0.06 * math.sin(t * 2.4))
-            # 树顶：空心光粒子爱心（内部填充满）
-            sc = tw / 42.0
-            for i in range(HEART_PTS):
-                fth = i / float(HEART_PTS) * 2 * math.pi
-                hx = 16 * math.sin(fth) ** 3
-                hy = 13 * math.cos(fth) - 5 * math.cos(2 * fth) \
-                     - 2 * math.cos(3 * fth) - math.cos(4 * fth)
-                jit = math.sin(t * 3.4 + i * 1.9) * 0.9
-                bx2 = tip_sx + (hx + jit) * sc
-                by2 = tip_sy - (hy + jit) * sc
-                tk2 = 0.65 + 0.35 * math.sin(t * 4.2 + i * 2.1)
-                if i % 5 == 0:
-                    c2 = (int(255 * tk2), int(255 * tk2), int(255 * tk2))
+            tw = 23.0 * (0.6 + 0.4 * e) * (1.0 + 0.05 * math.sin(t * 2.4))
+            # 树顶：金色粒子画的大五角星（双层勾线 + 闪烁）
+            R_s = tw * (0.6 + 0.4 * e)
+            cy_s = tip_sy - 8.0
+            for i, (vx, vy) in enumerate(star_out):
+                jit = math.sin(t * 3.4 + i * 1.9) * 1.2
+                bx2 = tip_sx + (vx + jit * 0.08) * R_s
+                by2 = cy_s - (vy + jit * 0.08) * R_s
+                tk2 = 0.72 + 0.28 * math.sin(t * 4.2 + i * 2.1)
+                if i % 9 == 0:                       # 少量亮金高光粒
+                    c2 = (int(255 * tk2), int(248 * tk2), int(200 * tk2))
                     d2 = 3
-                else:
-                    c2 = (int(150 * tk2), int(210 * tk2), int(255 * tk2))
+                else:                                # 主金色（提亮）
+                    c2 = (int(255 * tk2), int(218 * tk2), int(70 * tk2))
                     d2 = 2
                 layer.fill(c2, (int(bx2), int(by2), d2, d2))
-            # 内部填充满：柔和的蓝白光粒铺满心形
-            for (fx, fy, fph) in heart_fill:
-                tk3 = 0.55 + 0.30 * math.sin(t * 2.8 + fph)
-                c3 = (int(190 * tk3), int(230 * tk3), int(255 * tk3))
-                layer.fill(c3, (int(tip_sx + fx * sc), int(tip_sy - fy * sc), 2, 2))
-            # 内圈第二层，轮廓更厚实
-            layer.fill((int(120 * tk2), int(175 * tk2), int(255 * tk2)),
-                       (int(tip_sx + hx * 0.82 * sc), int(tip_sy - hy * 0.86 * sc), 2, 2))
+                # 内圈第二层，星形线条更厚实
+                ix2 = tip_sx + vx * 0.88 * R_s
+                iy2 = cy_s - vy * 0.88 * R_s
+                layer.fill((int(255 * tk2), int(195 * tk2), int(55 * tk2)),
+                           (int(ix2), int(iy2), 2, 2))
+            # 内部填充满：高亮金色光粒铺满星形（亮到发光）
+            for (fx, fy, fph) in star_fill:
+                jit2 = math.sin(t * 3.0 + fph) * 0.8
+                tk3 = 0.80 + 0.20 * math.sin(t * 2.8 + fph)
+                if fph < 1.2:                        # 约两成接近白热的亮粒
+                    c3 = (int(255 * tk3), int(248 * tk3), int(200 * tk3))
+                else:                                # 其余亮金
+                    c3 = (int(255 * tk3), int(224 * tk3), int(85 * tk3))
+                layer.fill(c3,
+                           (int(tip_sx + (fx + jit2 * 0.08) * R_s),
+                            int(cy_s - (fy + jit2 * 0.08) * R_s), 2, 2))
+            # 星心亮核：一团白热光，让整颗星看起来在发光
+            ck = 0.85 + 0.15 * math.sin(t * 3.6)
+            layer.fill((int(255 * ck), int(252 * ck), int(235 * ck)),
+                       (int(tip_sx) - 2, int(cy_s) - 2, 4, 4))
         else:
-            tw = 46.0 * (0.6 + 0.4 * min(1.0, max(0.0, (t - T_BURST) / (T_HEART - T_BURST))))
+            tw = 23.0 * (0.6 + 0.4 * min(1.0, max(0.0, (t - T_BURST) / (T_HEART - T_BURST))))
 
         # ---- 树旁光粒子爱心：粒子从树尖飞出，在树旁组成一颗大爱心 ----
         if t >= T_HEART + 0.7:
@@ -669,7 +691,7 @@ def main():
             sx, sy, z = fl[0], fl[1], fl[2]
             a = int(150 + 105 * z)
             r = 1 if z < 0.55 else (2 if z < 0.85 else 3)
-            c = (min(255, int(215 + 40 * z)), min(255, int(235 * z + 40)), 255)
+            c = (min(255, int(185 + 45 * z)), min(255, int(220 * z + 55)), 255)
             if fl[5] and z > 0.6 and (t * 2.0 + sx * 0.05) % 2.0 < 1.2:
                 # 大雪花：六芒样式
                 arm = max(2, int(4.5 * z))
@@ -711,9 +733,10 @@ def main():
             screen.blit(g, (int(tip_sx - gw / 2), int(tip_sy - gw / 2)),
                         special_flags=pygame.BLEND_ADD)
         elif t >= T_HEART:
-            gw = max(10, int(tw * 3.0))
-            g = pygame.transform.smoothscale(glow, (gw, gw))
-            screen.blit(g, (int(tip_sx - gw / 2), int(tip_sy - gw / 2)),
+            gw = max(10, int(tw * 1.1))
+            g = pygame.transform.smoothscale(glow_y, (gw, gw))
+            g.set_alpha(120)
+            screen.blit(g, (int(tip_sx - gw / 2), int(cy_s - gw / 2)),
                         special_flags=pygame.BLEND_ADD)
 
         pad = int(26 * max(S, 0.72))
