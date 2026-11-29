@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-粉色圣诞树 · 分层裙边闪光版（pygame 粒子 3D）
+圣诞树 · 粗螺旋光带版（pygame 粒子 3D）
 运行: python pink_tree_tornado.py
 
-效果: 龙卷粒子开场 -> 蓝白金配色螺旋弹簧圣诞树 -> 流星砸中树尖 -> 冲击波 -> 树顶金色空心爱心
-      光粒子飞出在树旁画出一颗大爱心，满树四芒星闪光，地面星系漩涡浪环，雪花飘落
-操作: 鼠标拖拽旋转 / 滚轮缩放 / 方向键旋转俯仰 / +- 缩放
-      F11 全屏  R 重播开场  Q 或 ESC 退出
+效果: 一束光粒子从底部螺旋升起 -> 抵达树顶后散开 -> 以爆点为起点自顶向下凝聚成形
+      粗壮发光的螺旋光带盘绕锥形树身，内部有树干与分叉枝条骨架，外层稀疏裙边可透视
+      树顶爱心亮起 -> 光粒子飞出在树旁画出一颗大爱心，雪花飘落，地面星环扩散
+操作: 启动即全屏，F11 切换窗口模式
+      鼠标拖拽旋转 / 滚轮缩放 / 方向键旋转俯仰 / +- 缩放
+      R 重播开场  Q 或 ESC 退出
 依赖: pip install pygame-ce
 """
 
@@ -29,24 +31,34 @@ except ImportError:
 BASE_W, BASE_H = 1200, 760
 FPS = 60
 BG = (3, 6, 14)
-TURNS = 7.5         # 螺旋圈数（弹簧状盘绕）
-SPIRAL_DOTS = 5200  # 螺旋带粒子数
-FILL_DOTS = 1200    # 树身内部空气感粒子
+TURNS = 4.6         # 螺旋光带圈数（带子加粗后圈数略减）
+RIBBONS = 2         # 螺旋光带条数
+BAND_HALF = 14.0    # 光带半宽（越大火带越粗）
+SPIRAL_DOTS = 5200  # 螺旋光带粒子总数
+CORE_FILL = 700     # 内芯空气感填充粒子
+TIERS = 7           # 外层裙边层数
+TIER_DOTS_OUT = 320 # 每层外层裙边粒子数（稀疏可透视）
 TIP_DOTS = 400      # 顶部收尖粒子
+TRUNK_DOTS = 520    # 内部树干粒子
+BRANCH_LEV = 8      # 内部枝条的层数
+BRANCH_PER = 5      # 每层枝条数
 SPARKLE_P = 0.045   # 粒子成为四芒星闪光的概率
 GROUND_DOTS = 2200  # 地面星尘
-RING_COUNT = 12     # 地面漩涡浪环圈数
+RING_COUNT = 12     # 地面星环圈数
 STARS = 520         # 背景星星
 SNOW = 260          # 飘落雪花数量
 HEART_PTS = 36      # 树顶空心爱心的轮廓粒子数
 BESIDE_HEART_PTS = 84   # 树旁大爱心的轮廓粒子数
-AUTO_SPIN = 1       # 自动旋转，改 0 就纯手动
+AUTO_SPIN = 0.55    # 自动旋转角速度 rad/s，改 0 就纯手动
+BEAM_TURNS = 3.2    # 开场光束上升时盘绕的圈数
+BEAM_TRAIL = 120    # 光束拖尾采样数
 
 # 开场时间轴 (秒)，改这些就能调节奏
-T_VORTEX = 0.45     # 龙卷开始凝聚
-VORTEX_DUR = 1.75   # 每个粒子从地面螺旋升到落点所需时间
-T_METEOR = 2.3      # 流星开始坠落的时刻
-T_IMPACT = 3.5      # 砸中树尖的时刻（冲击波、白光、光晕都从这里开始）
+T_BEAM = 0.40       # 光束开始从底部升起
+BEAM_DUR = 2.0      # 光束抵达树顶所需时间
+T_BURST = T_BEAM + BEAM_DUR   # 抵达顶部后散开
+T_FORM = T_BURST + 0.08       # 树开始自底向上凝聚成形
+T_HEART = T_BURST + 1.45      # 树顶爱心亮起
 
 WHITE = [
     (255, 255, 255),
@@ -92,34 +104,101 @@ def build_points():
     def add(x, y, z, size, color, app, dur, spk=0):
         pts.append((x, y, z, size, color, app, dur, math.hypot(x, z), math.atan2(z, x), spk))
 
-    # ---- 螺旋弹簧树身（带状螺旋，底粗顶细，圈间留缝） ----
-    for _ in range(SPIRAL_DOTS):
-        f = random.random()                       # 0=树底 -> 1=树顶
-        th = f * TURNS * 2 * math.pi + random.gauss(0, 0.22)
-        r = TR_R * pow(1.0 - f, 1.05) * (1.0 + 0.09 * random.gauss(0, 1.0))
-        y = f * TR_H + random.gauss(0, 6.5)
-        sz = random.choice([1.2, 1.4, 1.8, 2.2])
-        roll = random.random()                    # 外缘亮白、内缘深蓝、穿插金色
-        if roll < 0.55:
-            c = random.choices(WHITE[0:2] + [PINK[0]], weights=(0.5, 0.32, 0.18))[0]
-        elif roll < 0.88:
-            c = random.choices(PINK[1:3], weights=(0.6, 0.4))[0]
-        else:
-            c = random.choices(RED[0:2], weights=(0.6, 0.4))[0]
-        spk = random.uniform(0, 6.28) if random.random() < SPARKLE_P else 0
-        add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
-            T_VORTEX + random.uniform(0.0, 0.55), VORTEX_DUR * random.uniform(0.85, 1.15), spk)
+    # ---- 粗壮的螺旋光带（带芯亮白、带身浅蓝、带缘深蓝） ----
+    for s in range(RIBBONS):
+        phase = s * 2 * math.pi / RIBBONS
+        for _ in range(SPIRAL_DOTS // RIBBONS):
+            f = random.random()                       # 0=树底 -> 1=树顶
+            u = random.uniform(-1.0, 1.0)             # 带内横向位置 -1..1
+            u2 = u * (1.0 - 0.30 * f)                 # 顶部带宽略收窄
+            th = f * TURNS * 2 * math.pi + phase + u2 * 0.05
+            r = TR_R * pow(1.0 - f, 1.05) * (1.0 + 0.06 * random.gauss(0, 1.0))
+            y = f * TR_H + u2 * BAND_HALF + random.gauss(0, 2.5)
+            y = max(0.0, y)
+            sz = random.choice([1.5, 1.8, 2.1, 2.5])
+            au = abs(u)
+            if au < 0.30:                             # 带芯：最亮
+                c = random.choices(WHITE[0:2], weights=(0.62, 0.38))[0]
+            elif au < 0.70:                           # 带身：浅蓝过渡
+                c = random.choices(WHITE[2:3] + PINK[0:2], weights=(0.45, 0.35, 0.20))[0]
+            else:                                     # 带缘：深蓝 + 少量金色星点
+                c = random.choices(PINK[2:4] + RED[1:2], weights=(0.60, 0.30, 0.10))[0]
+            spk = random.uniform(0, 6.28) if random.random() < SPARKLE_P else 0
+            add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
+                T_FORM + (1.0 - f) * 0.55 + random.uniform(0.0, 0.12),
+                0.5 * random.uniform(0.85, 1.2), spk)
 
-    # ---- 内部空气感填充（稀疏、暗、小） ----
-    for _ in range(FILL_DOTS):
+    # ---- 内芯空气感填充（让光带看起来更饱满） ----
+    for _ in range(CORE_FILL):
         f = random.random() ** 0.9
         base_r = TR_R * pow(1.0 - f, 1.02)
-        r = base_r * random.uniform(0.12, 0.8)
+        r = base_r * random.uniform(0.12, 0.75)
         th = random.uniform(0, 2 * math.pi)
         sz = random.choice([1.0, 1.2, 1.4])
-        c = random.choices(WHITE[2:4] + [PINK[2], RED[0]], weights=(0.45, 0.3, 0.17, 0.08))[0]
+        c = random.choices(WHITE[2:4] + [PINK[2]], weights=(0.5, 0.3, 0.2))[0]
         add(math.cos(th) * r, f * TR_H * 0.97, math.sin(th) * r, sz, c,
-            T_VORTEX + random.uniform(0.0, 0.7), VORTEX_DUR * random.uniform(0.85, 1.2))
+            T_FORM + (1.0 - f) * 0.55 + random.uniform(0.0, 0.2),
+            0.5 * random.uniform(0.85, 1.2))
+
+    # ---- 内部树干（中心立柱，底部粗顶部细） ----
+    for _ in range(TRUNK_DOTS):
+        f = random.random()
+        y = f * TR_H * 0.60
+        r = (9.0 - 5.0 * f) * random.uniform(0.55, 1.0) + random.gauss(0, 1.5)
+        th = random.uniform(0, 2 * math.pi)
+        sz = random.choice([1.0, 1.2, 1.5])
+        c = random.choices(PINK[3:5] + WHITE[3:4], weights=(0.42, 0.34, 0.24))[0]
+        add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
+            T_FORM + (1.0 - f) * 0.40 + random.uniform(0.0, 0.15),
+            0.5 * random.uniform(0.85, 1.2))
+
+    # ---- 内部枝条（从树干伸向锥面、微微下垂的分叉骨架） ----
+    for lv in range(BRANCH_LEV):
+        f0 = 0.06 + 0.86 * lv / float(BRANCH_LEV - 1)
+        y0 = f0 * TR_H
+        r0 = TR_R * pow(1.0 - f0, 1.05)
+        base_ang = lv * 0.9                        # 层与层交错
+        for b in range(BRANCH_PER):
+            ang = base_ang + b * 2 * math.pi / BRANCH_PER + random.gauss(0, 0.07)
+            seg = int(30 + r0 * 0.10)              # 底层枝条更长、粒子更多
+            for k in range(seg):
+                s = k / float(max(1, seg - 1))
+                r = r0 * 0.18 + (r0 * 0.80) * s ** 0.9 + random.gauss(0, 2.2)
+                y = y0 - 15.0 * s ** 1.6 + random.gauss(0, 2.4)   # 枝条微微下垂
+                th = ang + random.gauss(0, 0.03) + 0.10 * s        # 梢端略弯
+                sz = 1.0 if s < 0.82 else 1.3
+                if s > 0.88:                       # 枝梢带一点亮色
+                    c = random.choices(WHITE[3:4] + [PINK[2]], weights=(0.5, 0.5))[0]
+                else:                              # 枝身深蓝暗色
+                    c = random.choices(PINK[3:5], weights=(0.62, 0.38))[0]
+                spk = random.uniform(0, 6.28) if random.random() < SPARKLE_P * 0.4 else 0
+                add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
+                    T_FORM + (1.0 - f0) * 0.55 + s * 0.16 + random.uniform(0.0, 0.1),
+                    0.5 * random.uniform(0.85, 1.2), spk)
+
+    # ---- 外层：稀疏裙边分层（可透视看到内部螺旋光带） ----
+    for ti in range(TIERS):
+        f_rim = ti / float(TIERS)
+        rim_r = TR_R * pow(1.0 - f_rim, 1.02) * 1.06   # 裙边略大于内芯锥面
+        rim_y = TR_H * f_rim
+        att_y = TR_H * (ti + 0.62) / float(TIERS)
+        att_r = rim_r * 0.45
+        f_mid = (f_rim + (ti + 0.62) / float(TIERS)) * 0.5
+        for _ in range(TIER_DOTS_OUT):
+            u = random.random() ** 0.5
+            e = u ** 1.35
+            r = att_r + (rim_r - att_r) * e + random.gauss(0, 4.0)
+            y = att_y - (att_y - rim_y) * (u ** 0.85) - 6.0 * u ** 3 + random.gauss(0, 3.5)
+            th = random.uniform(0, 2 * math.pi)
+            sz = random.choice([1.0, 1.2, 1.5])        # 外层粒子小一号、偏暗
+            if u > 0.7:                                # 裙边外缘淡淡高光
+                c = random.choices(WHITE[2:3] + [PINK[1]], weights=(0.55, 0.45))[0]
+            else:                                      # 内侧深蓝，不抢光带戏
+                c = random.choices(PINK[2:4], weights=(0.6, 0.4))[0]
+            spk = random.uniform(0, 6.28) if random.random() < SPARKLE_P * 0.5 else 0
+            add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
+                T_FORM + (1.0 - f_mid) * 0.55 + random.uniform(0.0, 0.15),
+                0.5 * random.uniform(0.85, 1.2), spk)
 
     # ---- 顶部收尖 ----
     for _ in range(TIP_DOTS):
@@ -131,9 +210,10 @@ def build_points():
         c = random.choices(WHITE[0:2] + [PINK[0], RED[1]], weights=(0.42, 0.30, 0.16, 0.12))[0]
         spk = random.uniform(0, 6.28) if random.random() < SPARKLE_P * 1.4 else 0
         add(math.cos(th) * r, y, math.sin(th) * r, sz, c,
-            T_VORTEX + random.uniform(0.0, 0.55), VORTEX_DUR * random.uniform(0.85, 1.15), spk)
+            T_FORM + random.uniform(0.0, 0.10),
+            0.5 * random.uniform(0.85, 1.2), spk)
 
-    # ---- 地面星尘（白粉混合，越靠中心越密） ----
+    # ---- 地面星尘（光束散开后自内向外荡开） ----
     for _ in range(GROUND_DOTS):
         ang = random.uniform(0, 2 * math.pi)
         rad = (random.random() ** 0.55) * TR_R * 3.2
@@ -141,16 +221,15 @@ def build_points():
         c = random.choices(WHITE[1:3] + PINK[0:3] + RED[1:2],
                            weights=(0.30, 0.24, 0.18, 0.14, 0.08, 0.06))[0]
         add(math.cos(ang) * rad, -2, math.sin(ang) * rad, sz, c,
-            0.15 + (rad / (TR_R * 3.2)) * 0.65, 1.0)
+            T_BURST + (rad / (TR_R * 3.2)) * 0.55, 0.9)
 
-    # ---- 地面星系漩涡浪环（波浪起伏的粒子带） ----
+    # ---- 地面星环（多重波浪叠加的浪花轮廓，随冲击自内向外展开） ----
     for ring in range(RING_COUNT):
         base = TR_R * (0.50 + ring * 0.24)
         n = int(100 + ring * 26)
-        app = 0.18 + (base / (TR_R * 3.6)) * 0.7
+        app = T_BURST + (base / (TR_R * 3.6)) * 0.6
         for i in range(n):
             ang = i / n * 2 * math.pi + ring * 0.42
-            # 多重波浪叠加 -> 图中那种翻涌的浪花轮廓
             wave = (1.0 + 0.10 * math.sin(3 * ang + ring * 1.7)
                     + 0.06 * math.sin(7 * ang - ring * 2.3)
                     + 0.05 * math.sin(11 * ang + ring * 0.9))
@@ -160,9 +239,21 @@ def build_points():
             c = random.choices(WHITE[0:3] + [PINK[0], PINK[2]],
                                weights=(0.36, 0.28, 0.18, 0.10, 0.08))[0]
             add(math.cos(th2) * rad, -2, math.sin(th2) * rad, sz, c,
-                app + random.uniform(-0.06, 0.06), 1.15)
+                app + random.uniform(-0.05, 0.05), 0.9)
 
     return pts
+
+
+def make_burst(n=170):
+    """树顶散开粒子的方向与速度: [(dx, dy, dz, speed)]，偏向上方扩散"""
+    ds = []
+    for _ in range(n):
+        th = random.uniform(0, 2 * math.pi)
+        ph = math.acos(random.uniform(-0.55, 1.0))
+        sp = random.uniform(120, 340)
+        ds.append((math.sin(ph) * math.cos(th), math.cos(ph),
+                   math.sin(ph) * math.sin(th), sp))
+    return ds
 
 
 def make_glow(size=220):
@@ -248,9 +339,10 @@ def main():
         desk_w, desk_h = BASE_W, BASE_H
     win_w = max(760, min(BASE_W, int(desk_w * 0.94)))
     win_h = max(520, min(BASE_H, int(desk_h * 0.88)))
-    screen = pygame.display.set_mode((win_w, win_h), pygame.RESIZABLE)
-    pygame.display.set_caption("粉色圣诞树 · 裙边闪光版")
-    layout(win_w, win_h)
+    is_full = True                                   # 启动即全屏
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    pygame.display.set_caption("圣诞树 · 粗螺旋光带版")
+    layout(*screen.get_size())                       # 按全屏实际分辨率布局，铺满整个屏幕
     clock = pygame.time.Clock()
     font = pygame.font.Font(None, max(20, int(30 * max(S, 0.8))))
     sky = make_sky(WIDTH, HEIGHT)
@@ -258,6 +350,7 @@ def main():
     snow = make_snow(WIDTH, HEIGHT)
     heart_fill = fill_heart_points(190)
     pts = build_points()
+    burst = make_burst()
     layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     BUCKETS = 56
     buckets = [[] for _ in range(BUCKETS)]
@@ -265,7 +358,6 @@ def main():
     yaw, pitch, zoom = 0.0, -0.32, 1.0
     t = 0.0
     dragging = False
-    is_full = False
     running = True
     while running:
         dt = min(clock.tick(FPS) / 1000.0, 0.05)
@@ -361,10 +453,11 @@ def main():
                 qx, qy, qz = x, y, z
                 fresh = 1.0 - min(1.0, (t - app - dur) / 0.35)
             else:
+                # 凝聚成形：从轴心快速展开到落位
                 e = 1.0 - (1.0 - u) ** 2.4
                 r_t = 20.0 + (r0 - 20.0) * e
                 qy = -4.0 + (y + 4.0) * e
-                th_t = th0 - (1.0 - e) * 2.0
+                th_t = th0 - (1.0 - e) * 1.2
                 qx = math.cos(th_t) * r_t
                 qz = math.sin(th_t) * r_t
                 fresh = 1.0
@@ -372,12 +465,12 @@ def main():
             if p is None:
                 continue
             px, py, s_, dep = p
-            if T_IMPACT < t < T_IMPACT + 1.5:
-                k = (t - T_IMPACT) * 620.0
+            if T_BURST < t < T_BURST + 1.5:
+                k = (t - T_BURST) * 620.0
                 pulse = 1.3 * math.exp(-((k - (TR_H - y)) ** 2) / (2 * 68.0 ** 2))
             else:
                 pulse = 0.0
-            # 全局细碎闪烁 + 冲击波脉冲
+            # 全局细碎闪烁 + 冲击脉冲
             shimmer = 0.9 + 0.12 * math.sin(t * 2.2 + r0 * 0.031 + th0 * 2.7)
             bright = (0.42 + 0.85 * dep) * (1.0 + pulse) * shimmer
             c = (min(255, int((color[0] + 255 * fresh * 0.6) * bright)),
@@ -408,24 +501,60 @@ def main():
         tip_sx = CX
         tip_sy = CY - (tip_y * cp - target_y) * kz
 
-        if T_METEOR < t < T_IMPACT:
-            prog = (t - T_METEOR) / (T_IMPACT - T_METEOR)
-            e = prog ** 1.35
-            sx0, sy0 = CX - 0.58 * WIDTH, tip_sy - 0.10 * HEIGHT
-            for j in range(48):
-                ep = max(0.0, e - j * 0.011)
-                mx = sx0 + (tip_sx - sx0) * ep
-                my = sy0 + (tip_sy - sy0) * ep
-                k = 1.0 - j / 48.0
-                d = max(1, int(4.2 * k * (0.6 + 0.4 * prog)))
-                layer.fill((int(180 * k), int(220 * k), int(255 * k)),
-                           (int(mx), int(my), d, d))
-            mx = sx0 + (tip_sx - sx0) * e
-            my = sy0 + (tip_sy - sy0) * e
-            layer.fill((235, 244, 255), (int(mx) - 3, int(my) - 3, 6, 6))
+        # ---- 开场：一束光粒子从底部螺旋升起 ----
+        head_gx = head_gy = None
+        if T_BEAM < t < T_BURST:
+            tau = t - T_BEAM
+            for j in range(BEAM_TRAIL):
+                tj = tau - j * 0.016
+                if tj <= 0:
+                    continue
+                fh = min(1.0, tj / BEAM_DUR)
+                e = fh ** 0.92                      # 稍微加速上升
+                y_b = e * (TR_H * 1.04)
+                ang_b = e * BEAM_TURNS * 2 * math.pi
+                r_b = max(8.0, TR_R * pow(max(0.0, 1.0 - y_b / TR_H), 1.05) * 1.10 + 4.0)
+                # 拖尾颗粒微散，带出粒束质感
+                jit = math.sin(tj * 47.0 + j * 2.7) * 2.2
+                bx = math.cos(ang_b) * (r_b + jit)
+                bz = math.sin(ang_b) * (r_b + jit)
+                p = proj(bx, y_b + jit, bz)
+                if p is None:
+                    continue
+                px, py, s_, dep = p
+                k = max(0.0, 1.0 - j / float(BEAM_TRAIL)) ** 1.35
+                d = max(1, int((2.2 + 2.4 * (1.0 - j / float(BEAM_TRAIL))) * s_))
+                layer.fill((int(205 * k), int(236 * k), int(255 * k)),
+                           (int(px), int(py), d, d))
+            # 头部亮核
+            fh = min(1.0, tau / BEAM_DUR)
+            e = fh ** 0.92
+            y_b = e * (TR_H * 1.04)
+            ang_b = e * BEAM_TURNS * 2 * math.pi
+            r_b = max(8.0, TR_R * pow(max(0.0, 1.0 - y_b / TR_H), 1.05) * 1.10 + 4.0)
+            p = proj(math.cos(ang_b) * r_b, y_b, math.sin(ang_b) * r_b)
+            if p:
+                px, py, s_, dep = p
+                layer.fill((240, 248, 255), (int(px) - 3, int(py) - 3, 7, 7))
+                head_gx, head_gy = px, py
 
-        if T_IMPACT < t < T_IMPACT + 1.25:
-            k = (t - T_IMPACT) / 1.25
+        # ---- 抵达树顶后散开 ----
+        if T_BURST <= t < T_BURST + 1.3:
+            tb = t - T_BURST
+            fade = (1.0 - tb / 1.3) ** 1.6
+            for (dx, dy, dz, spd) in burst:
+                rr = spd * tb
+                p = proj(dx * rr, TR_H * 1.04 + dy * rr, dz * rr)
+                if p is None:
+                    continue
+                px, py, s_, dep = p
+                d = max(1, int(2.5 * fade * s_))
+                layer.fill((int(205 * fade), int(236 * fade), int(255 * fade)),
+                           (int(px), int(py), d, d))
+
+        # ---- 树顶散开时的地面冲击波 ----
+        if T_BURST < t < T_BURST + 1.25:
+            k = (t - T_BURST) / 1.25
             rr = 60.0 + k * TR_R * 6.2
             fade = (1.0 - k) ** 1.8
             n = 200
@@ -439,11 +568,12 @@ def main():
                 layer.fill((int(210 * fade), int(235 * fade), int(255 * fade)),
                            (int(px), int(py), d, d))
 
-        if t >= T_IMPACT:
-            prog = min(1.0, (t - T_IMPACT) / 0.45)
+        # ---- 树顶爱心 ----
+        if t >= T_HEART:
+            prog = min(1.0, (t - T_HEART) / 0.45)
             e = 1.0 - (1.0 - prog) ** 3
             tw = 46.0 * (0.6 + 0.4 * e) * (1.0 + 0.06 * math.sin(t * 2.4))
-            # 树顶：空心光粒子爱心（蓝色轮廓 + 白色高光粒）
+            # 树顶：空心光粒子爱心（内部填充满）
             sc = tw / 42.0
             for i in range(HEART_PTS):
                 fth = i / float(HEART_PTS) * 2 * math.pi
@@ -470,10 +600,10 @@ def main():
             layer.fill((int(120 * tk2), int(175 * tk2), int(255 * tk2)),
                        (int(tip_sx + hx * 0.82 * sc), int(tip_sy - hy * 0.86 * sc), 2, 2))
         else:
-            tw = 46.0 * (0.6 + 0.4 * min(1.0, max(0.0, (t - T_METEOR) / (T_IMPACT - T_METEOR))))
+            tw = 46.0 * (0.6 + 0.4 * min(1.0, max(0.0, (t - T_BURST) / (T_HEART - T_BURST))))
 
         # ---- 树旁光粒子爱心：粒子从树尖飞出，在树旁组成一颗大爱心 ----
-        if t >= T_IMPACT + 0.7:
+        if t >= T_HEART + 0.7:
             pa = proj(TR_R * 1.55, TR_H * 0.52, 0.0)
             if pa:
                 ax, ay, sa_, dep_a = pa
@@ -486,7 +616,7 @@ def main():
                          - 2 * math.cos(3 * fth) - math.cos(4 * fth)
                     tx = ax + hx * sc_b
                     ty = ay - hy * sc_b
-                    t0 = T_IMPACT + 0.7 + i * 0.022
+                    t0 = T_HEART + 0.7 + i * 0.022
                     u = (t - t0) / 0.75
                     if u <= 0:
                         continue
@@ -560,32 +690,36 @@ def main():
         screen.blit(g2, (int(CX - gw2 / 2), int(base_py - gw2 * 0.34)),
                     special_flags=pygame.BLEND_ADD)
 
-        if T_IMPACT <= t < T_IMPACT + 0.32:
-            k = max(0.0, 1.0 - (t - T_IMPACT) / 0.32)
+        # ---- 散开瞬间的白光一闪 ----
+        if T_BURST <= t < T_BURST + 0.32:
+            k = max(0.0, 1.0 - (t - T_BURST) / 0.32)
             flash = pygame.Surface((WIDTH, HEIGHT))
             flash.fill((225, 238, 255))
             flash.set_alpha(int(42 * k ** 2.6))
             screen.blit(flash, (0, 0))
 
-        if T_METEOR < t < T_IMPACT:
-            prog = (t - T_METEOR) / (T_IMPACT - T_METEOR)
-            e2 = prog ** 1.35
-            sx0, sy0 = CX - 0.58 * WIDTH, tip_sy - 0.10 * HEIGHT
-            gx = sx0 + (tip_sx - sx0) * e2
-            gy = sy0 + (tip_sy - sy0) * e2
-            gw = max(14, int(150 * (0.4 + 0.6 * prog)))
+        # ---- 光束头部 / 树顶尖的光晕 ----
+        if T_BEAM < t < T_BURST and head_gx is not None:
+            prog = (t - T_BEAM) / BEAM_DUR
+            gw = max(14, int(130 * (0.45 + 0.55 * prog)))
             g = pygame.transform.smoothscale(glow, (gw, gw))
-            screen.blit(g, (int(gx - gw / 2), int(gy - gw / 2)), special_flags=pygame.BLEND_ADD)
-        elif t >= T_IMPACT:
+            screen.blit(g, (int(head_gx - gw / 2), int(head_gy - gw / 2)),
+                        special_flags=pygame.BLEND_ADD)
+        elif T_BURST <= t < T_BURST + 0.6:
+            gw = int(180 * (1.0 - (t - T_BURST) / 0.6) + 40)
+            g = pygame.transform.smoothscale(glow, (gw, gw))
+            screen.blit(g, (int(tip_sx - gw / 2), int(tip_sy - gw / 2)),
+                        special_flags=pygame.BLEND_ADD)
+        elif t >= T_HEART:
             gw = max(10, int(tw * 3.0))
             g = pygame.transform.smoothscale(glow, (gw, gw))
             screen.blit(g, (int(tip_sx - gw / 2), int(tip_sy - gw / 2)),
                         special_flags=pygame.BLEND_ADD)
 
         pad = int(26 * max(S, 0.72))
-        if t > T_IMPACT:
+        if t > T_HEART:
             txt = font.render("Merry Christmas", True, (225, 238, 255))
-            txt.set_alpha(int(255 * min(1.0, (t - T_IMPACT + 0.3) / 0.9)))
+            txt.set_alpha(int(255 * min(1.0, (t - T_HEART + 0.3) / 0.9)))
             screen.blit(txt, (pad, pad))
 
         pygame.display.flip()
